@@ -22,19 +22,41 @@ def clear_dir(folder):
 
 
 def list_dataset_files(api):
-    names, token = [], None
+    """Return {file name: size in bytes as Kaggle lists it}, following every page."""
+    files, token = {}, None
     while True:
         res = api.dataset_list_files(DATASET_NAME, page_token=token, page_size=100)
-        names += [f.name for f in res.files]
+        for f in res.files:
+            files[f.name] = getattr(f, "total_bytes", None) or getattr(f, "totalBytes", None)
         token = getattr(res, "next_page_token", None) or getattr(res, "nextPageToken", None)
         if not token:
-            return names
+            return files
+
+
+def verify_download(folder, expected, country_codes):
+    """Guard the history: every country CSV must be present and exactly the size Kaggle lists."""
+    problems = []
+    for cc in country_codes:
+        if f"{cc}_youtube_trending_data.csv" not in expected:
+            problems.append(f"{cc}: no CSV listed on Kaggle")
+    for name, size in expected.items():
+        path = folder / name
+        if not path.exists():
+            problems.append(f"{name}: missing after download")
+        elif not size:
+            problems.append(f"{name}: Kaggle listed no size, cannot verify")
+        elif path.stat().st_size != size:
+            problems.append(f"{name}: {path.stat().st_size:,} bytes, Kaggle lists {size:,}")
+    if problems:
+        raise RuntimeError("Download incomplete; refusing to upload:\n  " + "\n  ".join(problems))
+    print(f"[INFO] Download verified: {len(expected)} files match Kaggle sizes.")
 
 
 def download_dataset(api, folder):
     # The whole-dataset zip endpoint returns 404 for this dataset, so fetch file by file.
     # Kaggle serves large files zipped under the original name; unpack those in place.
-    for name in list_dataset_files(api):
+    expected = list_dataset_files(api)
+    for name in expected:
         api.dataset_download_file(DATASET_NAME, name, path=str(folder), quiet=True)
         path = folder / name
         if zipfile.is_zipfile(path):
@@ -47,6 +69,7 @@ def download_dataset(api, folder):
                     shutil.copyfileobj(src, dst)
             tmp.replace(path)
         print(f"[INFO] Downloaded {name} ({path.stat().st_size:,} bytes)")
+    return expected
 
 
 def main():
@@ -57,13 +80,14 @@ def main():
     print("[INFO] Kaggle API authenticated.")
 
     clear_dir(DATA_FOLDER)
-    download_dataset(api, DATA_FOLDER)
-    csvs = list(DATA_FOLDER.glob("*_youtube_trending_data.csv"))
-    if not csvs:
-        raise RuntimeError("Kaggle download produced no CSV files; refusing to upload.")
-    print(f"[INFO] Dataset downloaded ({len(csvs)} CSV files).")
+    expected = download_dataset(api, DATA_FOLDER)
+    verify_download(DATA_FOLDER, expected, scraper.read_country_codes("country_codes.txt"))
 
-    scraper.scrap(output_dir=str(DATA_FOLDER))
+    written = scraper.scrap(output_dir=str(DATA_FOLDER))
+    if not written:
+        print("[INFO] Today's rows are already in every file; nothing to upload.")
+        clear_dir(DATA_FOLDER)
+        return
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     api.dataset_create_version(

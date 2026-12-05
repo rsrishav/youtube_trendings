@@ -104,18 +104,47 @@ def write_rows(output_dir, country_code, rows):
     print(f"[INFO] {country_code}: wrote {len(rows)} rows -> {path}")
 
 
+def last_trending_date(path):
+    """trending_date of the last row in a CSV, read from the file's tail (files are 300+ MB)."""
+    if not path.exists():
+        return None
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - 1_000_000))
+        tail = f.read().decode("utf-8", errors="replace")
+    # Rows start with "<video_id>","...; trending_date is a quoted ISO date in column 7.
+    lines = [l for l in tail.split("\n") if l.startswith('"')]
+    for line in reversed(lines):
+        try:
+            row = next(csv.reader([line.replace("\0", "")]))
+        except csv.Error:
+            continue
+        if len(row) == len(HEADER):
+            return row[6]
+    return None
+
+
 def scrap(output_dir="datasets", codes_path="country_codes.txt"):
-    """Scrape every country first, then write; nothing is written if any country fails."""
+    """Scrape every country first, then write; nothing is written if any country fails.
+
+    Countries whose file already ends with today's trending_date are skipped, so a second
+    run on the same UTC day adds no duplicates. Returns the number of countries written.
+    """
     api_key = os.environ["YT_API_KEY"]
+    today = time.strftime("%Y-%m-%dT00:00:00Z", time.gmtime())
     session = requests.Session()
     results = {}
     for code in read_country_codes(codes_path):
+        path = Path(output_dir) / f"{code}_youtube_trending_data.csv"
+        if last_trending_date(path) == today:
+            print(f"[INFO] {code}: already has rows for {today[:10]}, skipping.")
+            continue
         results[code] = get_country_rows(session, api_key, code)
         if not results[code]:
             raise ScrapeError(f"{code}: API returned no videos")
     for code, rows in results.items():
         write_rows(output_dir, code, rows)
-    return True
+    return len(results)
 
 
 if __name__ == "__main__":
