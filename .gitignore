@@ -128,3 +128,6 @@ dmypy.json
 # Pyre type checker
 .pyre/
 .idea/
+local_output/
+datasets/*.csv
+.venv/
