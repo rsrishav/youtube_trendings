@@ -72,7 +72,38 @@ def download_dataset(api, folder):
     return expected
 
 
+VERSION_NOTE = "Dataset updated till (UTC): "
+
+
+def latest_version_note():
+    """Notes of the newest Kaggle version (one small request), or None if unavailable."""
+    import os
+    import requests
+
+    try:
+        resp = requests.get(
+            f"https://www.kaggle.com/api/v1/datasets/view/{DATASET_NAME}",
+            auth=(os.environ["KAGGLE_USERNAME"], os.environ["KAGGLE_KEY"]),
+            timeout=30,
+        )
+        resp.raise_for_status()
+        versions = resp.json().get("versions") or []
+        newest = max(versions, key=lambda v: v.get("versionNumber", 0))
+        return newest.get("versionNotes")
+    except Exception as e:  # never block a run on this shortcut
+        print(f"[WARN] Could not read latest Kaggle version ({e}); doing a full run.")
+        return None
+
+
 def main():
+    # Several scheduled runs a day make sure one gets through; once today's version
+    # exists, the others stop here instead of downloading 4.5 GB.
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    note = latest_version_note()
+    if note and note.startswith(VERSION_NOTE + today):
+        print(f"[INFO] Today's version is already on Kaggle ({note!r}); nothing to do.")
+        return
+
     from kaggle.api.kaggle_api_extended import KaggleApi
 
     api = KaggleApi()
@@ -92,7 +123,7 @@ def main():
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     api.dataset_create_version(
         str(DATA_FOLDER),
-        f"Dataset updated till (UTC): {now}",
+        VERSION_NOTE + now,
         convert_to_csv=True,
         delete_old_versions=False,
         dir_mode="zip",

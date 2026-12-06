@@ -1,7 +1,13 @@
 name: Update_Dataset
 on:
+  # GitHub's scheduler is best-effort: runs can be late or dropped, especially on the hour.
+  # Four off-hour slots (UTC) make sure at least one runs each day; once a day's version
+  # is on Kaggle, the later runs exit in seconds (see main.py).
   schedule:
-    - cron: '0 12 * * *'
+    - cron: '23 11 * * *'
+    - cron: '47 14 * * *'
+    - cron: '13 18 * * *'
+    - cron: '37 21 * * *'
   workflow_dispatch:
 
 permissions:

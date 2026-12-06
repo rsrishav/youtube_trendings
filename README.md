@@ -9,7 +9,10 @@ a historical record going back to August 2020.
 
 ## How it works
 
-A GitHub Actions workflow ([`.github/workflows/main.yml`](.github/workflows/main.yml)) runs every day at 12:00 UTC:
+A GitHub Actions workflow ([`.github/workflows/main.yml`](.github/workflows/main.yml)) is scheduled four times a day
+(11:23, 14:47, 18:13 and 21:37 UTC). GitHub's scheduler is best-effort and can delay or drop runs, so the extra
+slots make sure at least one run gets through each day. A run first checks the newest Kaggle version's notes; if
+today's version is already there, it stops in about a second. Otherwise it does a full update:
 
 1. **Download** the current dataset from Kaggle, file by file (`main.py`).
 2. **Verify** every country's CSV is present and matches the size Kaggle lists. Otherwise stop without uploading, so the history is never replaced by a partial file.
